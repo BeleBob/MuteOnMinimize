@@ -44,7 +44,51 @@
    <item>
     <widget class="QLabel" name="labelBackground">
      <property name="text">
-      <string>An application is in the background when another window is in front of it on its screen, for example after Alt+Tab. Windows on other monitors do not count.</string>
+      <string>An application is in the background when another window is in front of it on its screen, for example after Alt+Tab.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="kcfg_DuckOnOtherScreens">
+     <property name="text">
+      <string>Duck on other monitors</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QFormLayout" name="duckLayout">
+     <item row="0" column="0">
+      <widget class="QLabel" name="labelDuckPercentage">
+       <property name="text">
+        <string>Keep volume:</string>
+       </property>
+       <property name="buddy">
+        <cstring>kcfg_DuckPercentage</cstring>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <widget class="QSpinBox" name="kcfg_DuckPercentage">
+       <property name="suffix">
+        <string> %</string>
+       </property>
+       <property name="minimum">
+        <number>0</number>
+       </property>
+       <property name="maximum">
+        <number>100</number>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="labelDuck">
+     <property name="text">
+      <string>While the focused window is on another monitor, a window on the current one keeps playing at this volume instead of being muted. Needs Mute in the background too.</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>

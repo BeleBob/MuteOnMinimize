@@ -10,5 +10,11 @@
         <entry name="MuteInBackground" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="DuckOnOtherScreens" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="DuckPercentage" type="Int">
+            <default>40</default>
+        </entry>
     </group>
 </kcfg>
