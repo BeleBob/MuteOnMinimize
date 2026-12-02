@@ -24,7 +24,7 @@ const ctx = {
   options: { configChanged: signal() },
   readConfig: (k, d) => (k in config ? config[k] : d),
   callDBus: (svc, path, iface, method, ...args) => {
-    if (method === "SetMutedPids") calls.push(args[0]);
+    if (method === "SetStreams") calls.push({ muted: args[0], ducked: args[1], level: args[2] });
     else if (method === "SetApplications") saved.push(args[0]);
     else if (method === "showText") osd.push(args[1]);
     else if (method === "Translations") args[0](JSON.stringify({ "Mute when minimized": "Глушить при сворачивании", "%1: muted when minimized": "%1: глушится при сворачивании" }));
@@ -36,34 +36,40 @@ vm.runInNewContext(fs.readFileSync(require("path").join(__dirname, "../contents/
 const W = ctx.workspace;
 let fails = 0;
 const check = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) fails++; console.log((ok ? "ok  " : "FAIL") + " " + name + ": " + JSON.stringify(got)); };
+// The service call for the default duck level of 50%.
+const state = (muted, ducked) => ({ muted, ducked, level: 50 });
 const activate = (w) => { W.activeWindow = w; W.windowActivated.emit(w); };
 
-check("initial: game in front on HDMI", calls.at(-1), []);
-activate(fox); check("Alt+Tab to Firefox on same screen -> game muted", calls.at(-1), [100]);
-activate(tg);  check("then Telegram on second monitor -> still muted (Firefox in front on HDMI)", calls.at(-1), [100]);
-activate(game); check("back to game", calls.at(-1), []);
-activate(tg);  check("game active, user goes to second monitor -> sound stays", calls.at(-1), []);
-game.minimized = true; game.minimizedChanged.emit(); check("game minimized", calls.at(-1), [100]);
-game.minimized = false; game.minimizedChanged.emit(); check("restored (still front on HDMI)", calls.at(-1), []);
-W.currentDesktop = desk2; game.desktops = [desk1]; fox.desktops = [desk1]; W.currentDesktopChanged.emit(); check("switched to another desktop", calls.at(-1), [100]);
-W.currentDesktop = desk1; W.currentDesktopChanged.emit(); check("back to its desktop", calls.at(-1), []);
-config.MuteInBackground = "false"; ctx.options.configChanged.emit(); activate(fox); check("background mode off: Alt+Tab keeps sound", calls.at(-1), []);
-config.MuteInBackground = "true"; ctx.options.configChanged.emit(); check("background mode back on", calls.at(-1), [100]);
+check("initial: game in front on HDMI", calls.at(-1), state([], []));
+activate(fox); check("Alt+Tab to Firefox on same screen -> game muted", calls.at(-1), state([100], []));
+activate(tg);  check("then Telegram on second monitor -> game muted (nowhere in front)", calls.at(-1), state([100], []));
+activate(game); check("back to game", calls.at(-1), state([], []));
+activate(tg);  check("focus on the second monitor -> game ducked on HDMI", calls.at(-1), state([], [100]));
+game.minimized = true; game.minimizedChanged.emit(); check("game minimized", calls.at(-1), state([100], []));
+game.minimized = false; game.minimizedChanged.emit(); check("restored, still behind on the other monitor", calls.at(-1), state([], [100]));
+W.currentDesktop = desk2; game.desktops = [desk1]; fox.desktops = [desk1]; W.currentDesktopChanged.emit(); check("switched to another desktop", calls.at(-1), state([100], []));
+W.currentDesktop = desk1; W.currentDesktopChanged.emit(); check("back to its desktop", calls.at(-1), state([], [100]));
+// Ducking can be turned off or set to keep more or less volume.
+config.DuckOnOtherScreens = "false"; ctx.options.configChanged.emit(); check("ducking off -> other monitor keeps full volume", calls.at(-1), { muted: [], ducked: [], level: 100 });
+config.DuckOnOtherScreens = "true"; config.DuckPercentage = "70"; ctx.options.configChanged.emit(); check("duck level follows the setting", calls.at(-1), { muted: [], ducked: [100], level: 70 });
+config.DuckPercentage = "50"; ctx.options.configChanged.emit();
+config.MuteInBackground = "false"; ctx.options.configChanged.emit(); activate(fox); check("background mode off: Alt+Tab keeps sound", calls.at(-1), { muted: [], ducked: [], level: 50 });
+config.MuteInBackground = "true"; ctx.options.configChanged.emit(); check("background mode back on", calls.at(-1), state([100], []));
 check("shortcut registered after translations", [shortcut.name, shortcut.keys], ["MuteOnMinimizeToggle", "Meta+Ctrl+M"]);
 const item = menu(fox); check("menu item for Firefox", [item.text, item.checked, item.checkable], ["Глушить при сворачивании", false, true]);
 item.triggered(); check("menu: Firefox selected, list saved", saved.at(-1), "mgsvtpp.exe, firefox"); check("osd", osd.at(-1), "firefox: глушится при сворачивании");
 check("menu now checked", menu(fox).checked, true);
-activate(game); check("Firefox (selected) now behind game -> muted", calls.at(-1), [200]);
+activate(game); check("Firefox (selected) now behind game -> muted", calls.at(-1), state([200], []));
 shortcut.cb(); check("shortcut on active game deselects it", saved.at(-1), "firefox");
 check("menu not offered for panels", menu(win(1, "plasmashell", HDMI, { normalWindow: false })), null);
-W.windowRemoved.emit(fox); check("Firefox closed (still listed during the signal)", calls.at(-1), []);
+W.windowRemoved.emit(fox); check("Firefox closed (still listed during the signal)", calls.at(-1), state([], []));
 windows.splice(windows.indexOf(fox), 1);
 // Minimize-only semantics from the first version.
 config = { Applications: "firefox, chromium", MuteInBackground: "false" }; ctx.options.configChanged.emit();
 const f1 = win(400, "firefox", HDMI), f2 = win(400, "firefox", HDMI), cr = win(500, "chromium", HDMI), pwa = win(500, "chrome-app-xyz", HDMI);
 for (const w of [f1, f2, cr, pwa]) { windows.push(w); W.windowAdded.emit(w); }
-f1.minimized = true; f1.minimizedChanged.emit(); check("one of two Firefox windows minimized", calls.at(-1), []);
-f2.minimized = true; f2.minimizedChanged.emit(); check("both minimized", calls.at(-1), [400]);
-cr.minimized = true; cr.minimizedChanged.emit(); check("Chromium minimized but its PWA is open", calls.at(-1), [400]);
-pwa.minimized = true; pwa.minimizedChanged.emit(); check("PWA minimized too", calls.at(-1), [400, 500]);
+f1.minimized = true; f1.minimizedChanged.emit(); check("one of two Firefox windows minimized", calls.at(-1), state([], []));
+f2.minimized = true; f2.minimizedChanged.emit(); check("both minimized", calls.at(-1), state([400], []));
+cr.minimized = true; cr.minimizedChanged.emit(); check("Chromium minimized but its PWA is open", calls.at(-1), state([400], []));
+pwa.minimized = true; pwa.minimizedChanged.emit(); check("PWA minimized too", calls.at(-1), state([400, 500], []));
 process.exitCode = fails ? 1 : 0;

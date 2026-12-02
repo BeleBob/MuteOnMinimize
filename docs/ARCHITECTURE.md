@@ -6,8 +6,8 @@ Two parts work together:
  KWin script (JavaScript)                 muteonminimized (Rust, systemd --user)
  ─────────────────────────                ──────────────────────────────────────
  watches windows, decides         D-Bus   watches PipeWire output streams,
- which processes to mute   ─────────────▶ mutes those of the given processes
-                                 SetMutedPids(av)
+ which processes to mute   ─────────────▶ mutes or ducks those of the given processes
+                                 SetStreams(av, av, i)
 ```
 
 Only KWin knows reliably whether windows are minimized or in front on Wayland, and a KWin script
@@ -28,23 +28,29 @@ cannot run programs or talk to PipeWire. So the script decides and the service a
 
 `kwin-script/contents/code/main.js`.
 
-**Which processes are muted.** Windows are grouped by PID, because windows of one process share its
-audio (a browser and its web app windows, for example). A PID is muted when at least one of its windows
-belongs to a selected application and none of its windows is *in front*:
+**Which processes are muted or ducked.** Windows are grouped by PID, because windows of one process
+share its audio (a browser and its web app windows, for example). A PID is muted when at least one of
+its windows belongs to a selected application and none of its windows is *in front*:
 
 - a minimized window is never in front;
 - with `MuteInBackground` (on by default), the window in front of a screen is the most recently
   activated shown app window on that screen, on the current virtual desktop and activity.
   Until windows get activated, the stacking order decides. So Alt+Tab to another window on the
-  same screen mutes, while working on a second monitor does not;
+  same screen mutes;
 - without `MuteInBackground`, only "all windows minimized" counts.
+
+With `DuckOnOtherScreens` (on by default, and only together with `MuteInBackground`) an application
+whose front window is on a screen other than the focused one is *ducked* instead of muted: its volume
+is lowered to `DuckPercentage` percent (50 by default) rather than silenced, so working on a second
+monitor keeps a game quietly audible. Moving the focus back restores the volume at once.
 
 Normal windows, dialogs and utility windows count; panels, the desktop and popups do not.
 
 **What is sent.** On every relevant change (minimize, activation, window added or removed, desktop,
-activity or screen change, settings) the script computes the full list of PIDs and sends it with
-`SetMutedPids`, but only if it differs from the last one. Sending the full state makes restarts of KWin
-or the service harmless: the next call puts everything right. The initial state is always sent.
+activity or screen change, settings) the script computes the full state — the PIDs to mute, the PIDs to
+duck and the ducking volume, 100% while ducking is off — and sends it with `SetStreams`, but only if it
+differs from the last one. Sending the full state makes restarts of KWin or the service harmless: the
+next call puts everything right. The initial state is always sent.
 
 **Selecting applications.**
 - The settings page edits the `Applications` key (comma-separated window classes or desktop file names,
@@ -66,12 +72,12 @@ interface `io.github.belebob.MuteOnMinimize1`, on the session bus.
 
 | Method | Description |
 |---|---|
-| `SetMutedPids(av)` | Replaces the set of processes to mute; their descendants are muted too. `av` because KWin's `callDBus` sends a JS array as int32 variants. PIDs 0 and 1 are rejected. |
+| `SetStreams(av muted, av ducked, i duckPercent)` | Replaces the state: processes in `muted` are muted and processes in `ducked` are lowered to `duckPercent` percent of the user's volume, the rest is left alone; descendants are included. The lists take `av` and the percentage takes `i`, because KWin's `callDBus` sends a JS array as int32 variants and an integral JS number as an int32. PIDs 0 and 1 are rejected. |
 | `SetApplications(s)` | Stores the comma-separated application list in the script's settings. |
 | `Translations() → s` | The script's strings for the session language, as a JSON object from English text to translated text. |
 
-The service remembers the unique name of the last `SetMutedPids` caller. When that name leaves the bus
-(KWin exits or crashes), everything is unmuted.
+The service remembers the unique name of the last `SetStreams` caller. When that name leaves the bus
+(KWin exits or crashes), everything is unmuted and un-ducked.
 
 The service is started by D-Bus activation (`SystemdService=muteonminimized.service`) on the first call.
 It claims the bus name before connecting to PipeWire, so the script gets an answer right away at login;
@@ -106,6 +112,8 @@ Streams are muted through `softMute` in the node's `Props`, not through `mute`:
   `~/.local/state/wireplumber/stream-properties`. An app closed while muted with `mute` would start
   muted next time. `softMute` and `softVolumes` are not saved.
 - The user's own `mute` stays untouched, and when we unmute, a stream the user muted stays silent.
+- Ducking only scales `softVolumes`; `softMute` is set only when the level reaches zero, so a ducked
+  stream keeps the user's own mute state.
 
 The catch: any volume or mute change by the user, and WirePlumber restoring a new stream, clears
 `softMute` and `softVolumes`, while the node keeps *reporting* the old values. So reported values cannot
@@ -119,13 +127,15 @@ not deliver these changes for stream nodes).
 
 ### Fading out
 
-Muting fades out over a second. A 20 ms timer on the PipeWire loop steps `softVolumes` from the user's
-volume down to zero along a cubic curve, then sets `softMute`. `softVolumes` replaces the user's volume
-rather than scaling it, so each step uses the user's volumes times the fade gain. PipeWire's own
-`volumeRamp*` properties have no effect on stream nodes. Unmuting, including going back mid-fade,
-restores the user's `softMute` and volumes at once.
+Muting fades out over a second; ducking fades down to the ducking level and back up the same way. A
+20 ms timer on the PipeWire loop steps `softVolumes` from the user's volume toward the target along a
+cubic curve, setting `softMute` at zero. `softVolumes` replaces the user's volume rather than scaling
+it, so each step uses the user's volumes times the fade gain. PipeWire's own `volumeRamp*` properties
+have no effect on stream nodes. Going back to full volume, including mid-fade, restores the user's
+`softMute` and volumes at once.
 
-New streams of an app that is already muted are muted at once, without a fade, so they never blip.
+New streams of an app that is already muted are muted at once, without a fade, so they never blip. A
+ducked stream can only be lowered once its volume is known (see the limitations).
 
 ### Shutdown and errors
 
@@ -150,5 +160,7 @@ such as asking for the params of a stream the server has just removed, and are o
 
 - The mixer shows a muted stream as playing, because `softMute` is separate from the user's mute.
 - A volume change *during* a fade-out lets one 20–40 ms piece through before the next step.
+- A stream that appears while its app is ducked plays at full volume until its volume is known
+  (usually a moment): a duck is relative to that volume. Muted streams have no such gap.
 - *Peek at Desktop* (Meta+D by default) only hides windows; KWin does not let scripts read that state,
   so it does not mute. Minimizing all windows does.

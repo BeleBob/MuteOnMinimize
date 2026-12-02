@@ -1,13 +1,15 @@
-// Mute on Minimize: tells the muteonminimized service which processes have
-// all their windows minimized, so it can mute their audio.
+// Mute on Minimize: tells the muteonminimized service which processes to mute
+// or damp, based on their windows.
 //
 // Windows are grouped by PID: windows of one process (e.g. a browser and its
-// web app windows) share their audio. A process is muted when at least one
-// of its windows belongs to a selected application and none of its windows
-// is in front: either all are minimized or, with MuteInBackground, another
-// window was activated after them on every screen they are on. So switching
-// away with Alt+Tab mutes a game, while working on a second monitor does not.
-// The service also mutes streams of child processes.
+// web app windows) share their audio. With MuteInBackground, a process is
+// muted when at least one of its windows belongs to a selected application and
+// none of its windows is in front: either all are minimized, or another window
+// was activated after them on every screen they are on. When its front window
+// is on another monitor than the focused one, and DuckOnOtherScreens is on, it
+// is only damped instead. So Alt+Tab mutes a game, working on a second monitor
+// turns its volume down, and coming back raises it again. The service also
+// mutes the streams of child processes.
 //
 // Applications are selected on the settings page, from a window's menu, or
 // with a shortcut on the active window.
@@ -18,6 +20,9 @@ const INTERFACE = "io.github.belebob.MuteOnMinimize1";
 
 let applications = new Set();
 let muteInBackground = true;
+let duckOnOtherScreens = true;
+// The volume to keep while damping, in percent.
+let duckPercentage = 50;
 // Windows by recency of activation, most recent first.
 let recent = [];
 // Last list sent to the service, as a string; null forces the next send.
@@ -38,6 +43,16 @@ function loadConfig() {
             .filter((name) => name.length > 0)
     );
     muteInBackground = String(readConfig("MuteInBackground", true)) !== "false";
+    duckOnOtherScreens = String(readConfig("DuckOnOtherScreens", true)) !== "false";
+    duckPercentage = clampPercentage(readConfig("DuckPercentage", 50));
+}
+
+function clampPercentage(value) {
+    const percent = Number(value);
+    if (!isFinite(percent)) {
+        return 50;
+    }
+    return Math.max(0, Math.min(100, Math.round(percent)));
 }
 
 // Every name a window can be selected by.
@@ -71,26 +86,38 @@ function isOnCurrentDesktop(window) {
     return onDesktop && inActivity;
 }
 
-// PIDs owning the front window of some screen: the most recently activated
-// app window there that is shown.
-function frontPids() {
+// The PID in front of each screen: the most recently activated app window
+// there that is shown, by screen name.
+function frontPidsByScreen() {
     const screens = new Set();
-    const pids = new Set();
+    const byScreen = new Map();
     for (const window of recent) {
         if (!isAppWindow(window) || window.minimized || !window.output || !isOnCurrentDesktop(window)) {
             continue;
         }
-        if (!screens.has(window.output.name)) {
-            screens.add(window.output.name);
-            pids.add(window.pid);
+        const name = window.output.name;
+        if (!screens.has(name)) {
+            screens.add(name);
+            byScreen.set(name, window.pid);
         }
     }
-    return pids;
+    return byScreen;
 }
 
-// `closing` is a window being removed, which may still be listed.
-function mutedPids(closing) {
-    const front = muteInBackground ? frontPids() : null;
+// The screen the focused window is on, or null when there is nothing to focus.
+function activeScreenName() {
+    const window = workspace.activeWindow;
+    if (!window || !isAppWindow(window) || !window.output) {
+        return null;
+    }
+    return window.output.name;
+}
+
+// `closing` is a window being removed, which may still be listed. Returns the
+// PIDs to mute and the PIDs to only damp.
+function computePids(closing) {
+    const front = muteInBackground ? frontPidsByScreen() : null;
+    const activeScreen = activeScreenName();
     const byPid = new Map();
     for (const window of workspace.windowList()) {
         if (window === closing || !isAppWindow(window) || !(window.pid > 1)) {
@@ -101,23 +128,43 @@ function mutedPids(closing) {
         entry.allMinimized = entry.allMinimized && window.minimized;
         byPid.set(window.pid, entry);
     }
-    const pids = [];
+    const muted = [];
+    const ducked = [];
     for (const [pid, entry] of byPid) {
-        if (entry.selected && (entry.allMinimized || (front && !front.has(pid)))) {
-            pids.push(pid);
+        if (!entry.selected) {
+            continue;
+        }
+        if (entry.allMinimized) {
+            muted.push(pid);
+            continue;
+        }
+        if (!front) {
+            continue; // MuteInBackground off: only minimized windows mute.
+        }
+        const screens = [];
+        for (const [name, frontPid] of front) {
+            if (frontPid === pid) {
+                screens.push(name);
+            }
+        }
+        if (screens.length === 0) {
+            muted.push(pid);
+        } else if (duckOnOtherScreens && activeScreen !== null && !screens.includes(activeScreen)) {
+            ducked.push(pid);
         }
     }
-    return pids.sort((a, b) => a - b);
+    return { muted: muted.sort((a, b) => a - b), ducked: ducked.sort((a, b) => a - b) };
 }
 
 function update(closing) {
-    const pids = mutedPids(closing);
-    const key = pids.join(",");
+    const state = computePids(closing);
+    const level = duckOnOtherScreens ? duckPercentage : 100;
+    const key = state.muted.join(",") + "|" + state.ducked.join(",") + "|" + level;
     if (key === lastSent) {
         return;
     }
     lastSent = key;
-    callDBus(SERVICE, PATH, INTERFACE, "SetMutedPids", pids);
+    callDBus(SERVICE, PATH, INTERFACE, "SetStreams", state.muted, state.ducked, level);
 }
 
 // Selects or deselects a window's application and saves the list.
