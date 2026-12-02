@@ -3,7 +3,7 @@
 ## Unreleased
 
 - A window on another monitor is no longer left at full volume while you work on the focused screen:
-  it is ducked to a chosen percentage of its volume (40% by default) instead of being muted. New
+  it is ducked to a chosen percentage of its volume (50% by default) instead of being muted. New
   settings *Duck on other monitors* and *Keep volume*; works together with *Mute in the background too*.
 - The service D-Bus method changed from `SetMutedPids(av)` to `SetStreams(av, av, i)`.
 

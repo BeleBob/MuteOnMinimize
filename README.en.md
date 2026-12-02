@@ -18,7 +18,7 @@ Handy for games and players: minimize or Alt+Tab away — silence; come back —
 - An application is muted when **all** its windows are minimized.
 - By default, also when another window is in front of it on its screen, for example after Alt+Tab.
   Turn this off with *Mute in the background too*.
-- A window on another monitor is not muted but turned down to a chosen volume (40% by default) while
+- A window on another monitor is not muted but turned down to a chosen volume (50% by default) while
   you work on the focused screen. Turn this off, or change the volume, with *Duck on other monitors*.
 - Sound fades out over a second and comes back at once.
 - Pick applications from the window menu, with a shortcut, or as a list in the settings.

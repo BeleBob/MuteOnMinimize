@@ -36,8 +36,8 @@ vm.runInNewContext(fs.readFileSync(require("path").join(__dirname, "../contents/
 const W = ctx.workspace;
 let fails = 0;
 const check = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) fails++; console.log((ok ? "ok  " : "FAIL") + " " + name + ": " + JSON.stringify(got)); };
-// The service call for the default duck level of 40%.
-const state = (muted, ducked) => ({ muted, ducked, level: 40 });
+// The service call for the default duck level of 50%.
+const state = (muted, ducked) => ({ muted, ducked, level: 50 });
 const activate = (w) => { W.activeWindow = w; W.windowActivated.emit(w); };
 
 check("initial: game in front on HDMI", calls.at(-1), state([], []));
@@ -52,8 +52,8 @@ W.currentDesktop = desk1; W.currentDesktopChanged.emit(); check("back to its des
 // Ducking can be turned off or set to keep more or less volume.
 config.DuckOnOtherScreens = "false"; ctx.options.configChanged.emit(); check("ducking off -> other monitor keeps full volume", calls.at(-1), { muted: [], ducked: [], level: 100 });
 config.DuckOnOtherScreens = "true"; config.DuckPercentage = "70"; ctx.options.configChanged.emit(); check("duck level follows the setting", calls.at(-1), { muted: [], ducked: [100], level: 70 });
-config.DuckPercentage = "40"; ctx.options.configChanged.emit();
-config.MuteInBackground = "false"; ctx.options.configChanged.emit(); activate(fox); check("background mode off: Alt+Tab keeps sound", calls.at(-1), { muted: [], ducked: [], level: 40 });
+config.DuckPercentage = "50"; ctx.options.configChanged.emit();
+config.MuteInBackground = "false"; ctx.options.configChanged.emit(); activate(fox); check("background mode off: Alt+Tab keeps sound", calls.at(-1), { muted: [], ducked: [], level: 50 });
 config.MuteInBackground = "true"; ctx.options.configChanged.emit(); check("background mode back on", calls.at(-1), state([100], []));
 check("shortcut registered after translations", [shortcut.name, shortcut.keys], ["MuteOnMinimizeToggle", "Meta+Ctrl+M"]);
 const item = menu(fox); check("menu item for Firefox", [item.text, item.checked, item.checkable], ["Глушить при сворачивании", false, true]);

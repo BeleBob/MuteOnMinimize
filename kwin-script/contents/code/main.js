@@ -22,7 +22,7 @@ let applications = new Set();
 let muteInBackground = true;
 let duckOnOtherScreens = true;
 // The volume to keep while damping, in percent.
-let duckPercentage = 40;
+let duckPercentage = 50;
 // Windows by recency of activation, most recent first.
 let recent = [];
 // Last list sent to the service, as a string; null forces the next send.
@@ -44,13 +44,13 @@ function loadConfig() {
     );
     muteInBackground = String(readConfig("MuteInBackground", true)) !== "false";
     duckOnOtherScreens = String(readConfig("DuckOnOtherScreens", true)) !== "false";
-    duckPercentage = clampPercentage(readConfig("DuckPercentage", 40));
+    duckPercentage = clampPercentage(readConfig("DuckPercentage", 50));
 }
 
 function clampPercentage(value) {
     const percent = Number(value);
     if (!isFinite(percent)) {
-        return 40;
+        return 50;
     }
     return Math.max(0, Math.min(100, Math.round(percent)));
 }

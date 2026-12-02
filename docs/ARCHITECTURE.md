@@ -41,7 +41,7 @@ its windows belongs to a selected application and none of its windows is *in fro
 
 With `DuckOnOtherScreens` (on by default, and only together with `MuteInBackground`) an application
 whose front window is on a screen other than the focused one is *ducked* instead of muted: its volume
-is lowered to `DuckPercentage` percent (40 by default) rather than silenced, so working on a second
+is lowered to `DuckPercentage` percent (50 by default) rather than silenced, so working on a second
 monitor keeps a game quietly audible. Moving the focus back restores the volume at once.
 
 Normal windows, dialogs and utility windows count; panels, the desktop and popups do not.

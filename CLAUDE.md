@@ -32,7 +32,7 @@ MuteOnMinimize — дополнение для KDE Plasma 6. Выбранные 
 Выбрано с владельцем: **скрипт KWin + пользовательский сервис на Rust**, распространение через AUR.
 Глушим, когда свёрнуты все окна приложения, а с `MuteInBackground` (по умолчанию включено) — и когда
 ни одно его окно не впереди на своём экране (Alt+Tab). Окно на другом мониторе, чем экран с фокусом,
-не глушится, а приглушается до `DuckPercentage` процентов громкости (по умолчанию 40) — опция
+не глушится, а приглушается до `DuckPercentage` процентов громкости (по умолчанию 50) — опция
 `DuckOnOtherScreens` (включена) и работает вместе с `MuteInBackground`.
 
 - **Скрипт KWin (JS)** — `kwin-script/`.
@@ -151,7 +151,7 @@ MuteOnMinimize — дополнение для KDE Plasma 6. Выбранные 
   с флагами Arch по умолчанию>` и проверять, что в бинарнике нет AVX (`objdump -d … | grep ymm`).
 - Сервис:
   - логи: `journalctl --user -u muteonminimized -f`;
-  - вызвать вручную: `busctl --user call io.github.belebob.MuteOnMinimize /io/github/belebob/MuteOnMinimize io.github.belebob.MuteOnMinimize1 SetStreams avavi 0 1 i <pid> 40`
+  - вызвать вручную: `busctl --user call io.github.belebob.MuteOnMinimize /io/github/belebob/MuteOnMinimize io.github.belebob.MuteOnMinimize1 SetStreams avavi 0 1 i <pid> 50`
     (список PID для глушения, список для приглушения, оставшаяся громкость в процентах).
     `busctl` сразу отключается от шины, и сервис тут же снимает заглушение — для проверок вызывать из временного скрипта KWin.
 - Скрипт KWin:

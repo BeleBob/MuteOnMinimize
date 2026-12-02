@@ -14,7 +14,7 @@
             <default>true</default>
         </entry>
         <entry name="DuckPercentage" type="Int">
-            <default>40</default>
+            <default>50</default>
         </entry>
     </group>
 </kcfg>
