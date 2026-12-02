@@ -31,7 +31,9 @@ MuteOnMinimize — дополнение для KDE Plasma 6. Выбранные 
 
 Выбрано с владельцем: **скрипт KWin + пользовательский сервис на Rust**, распространение через AUR.
 Глушим, когда свёрнуты все окна приложения, а с `MuteInBackground` (по умолчанию включено) — и когда
-ни одно его окно не впереди на своём экране (Alt+Tab). Окно на другом мониторе звук не трогает.
+ни одно его окно не впереди на своём экране (Alt+Tab). Окно на другом мониторе, чем экран с фокусом,
+не глушится, а приглушается до `DuckPercentage` процентов громкости (по умолчанию 40) — опция
+`DuckOnOtherScreens` (включена) и работает вместе с `MuteInBackground`.
 
 - **Скрипт KWin (JS)** — `kwin-script/`.
   - Свёрнутость окон на Wayland надёжно видит только KWin: `workspace.windowList()`,
@@ -41,8 +43,9 @@ MuteOnMinimize — дополнение для KDE Plasma 6. Выбранные 
     «Впереди» на экране — последнее активированное (`windowActivated`) несвёрнутое окно приложения
     на текущем рабочем столе и в текущей комнате; до первых активаций — порядок `stackingOrder`.
     Без `MuteInBackground` — только «все окна свёрнуты».
-  - При каждом изменении шлёт сервису через `callDBus` **полное** состояние — список PID для глушения.
-    Так перезапуск KWin или сервиса ничего не ломает: следующий вызов приводит всё в порядок.
+  - При каждом изменении шлёт сервису через `callDBus` **полное** состояние — списки PID для глушения
+    и для приглушения плюс уровень приглушения. Так перезапуск KWin или сервиса ничего не ломает:
+    следующий вызов приводит всё в порядок.
   - Список приложений (`resourceClass` или desktop-файл) — на странице настроек скрипта
     в «Параметрах системы» → «Диспетчер окон» → «Сценарии KWin», в меню окна (`registerUserActionsMenu`,
     Alt+F3) и сочетанием Meta+Ctrl+M (`registerShortcut`) для активного окна. Скрипты KWin не умеют
@@ -53,22 +56,24 @@ MuteOnMinimize — дополнение для KDE Plasma 6. Выбранные 
 - **Сервис (Rust)** — `service/`. systemd `--user` и D-Bus-активация: запускается первым вызовом из скрипта.
   - D-Bus: `zbus`. PipeWire: крейт `pipewire` (нативный API, не pulse).
   - Имя на шине занимается до подключения к PipeWire: вызовы до этого копятся в канале.
-  - Методы `io.github.belebob.MuteOnMinimize1`: `SetMutedPids(av)`, `SetApplications(s)`, `Translations() → s`.
+  - Методы `io.github.belebob.MuteOnMinimize1`: `SetStreams(av, av, i)`, `SetApplications(s)`, `Translations() → s`.
   - Переводы читает из `.mo` в пакете скрипта (`contents/locale/<lang>/LC_MESSAGES/muteonminimize.mo`)
     по `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`; свой разбор `.mo`, без зависимостей.
-  - Следит за узлами `Stream/Output/Audio`. Поток глушится, если его `application.process.id`
-    равен PID из списка или это потомок такого процесса (дерево из `/proc`).
+  - Следит за узлами `Stream/Output/Audio`. Поток глушится (или приглушается), если его
+    `application.process.id` равен PID из списка глушения (приглушения) или это потомок такого
+    процесса (дерево из `/proc`).
   - Flatpak: у потока `application.process.id` — PID внутри песочницы; по `pipewire.access.portal.instance_id`
     из `$XDG_RUNTIME_DIR/.flatpak/<id>/bwrapinfo.json` берётся `pid-namespace`, и в `/proc` ищется процесс
     этого пространства с таким последним числом в `NSpid` (`sandbox.rs`).
   - Фатальна только ошибка ядра PipeWire с `-EPIPE` (потеря связи); остальные (например, «unknown resource»
     после удаления потока) — гонки, их только пишем в лог.
-  - Глушит через `softMute` в `Props` узла, а не через `mute` (почему — см. ниже).
-    Следит за `Props` заглушённых узлов и ставит `softMute` заново, если его сбросили.
-  - Глушение с затуханием за 1 с: таймер цикла PipeWire раз в 20 мс ставит `softVolumes` =
-    громкость пользователя × уровень³, на нуле — `softMute`. Возврат звука (и посреди затухания) — сразу:
-    восстановить `softMute` и `softVolumes` пользователя (так решил владелец). Новые потоки при заглушённом
-    приложении и отпускание по SIGTERM — тоже сразу.
+  - Глушит через `softMute` в `Props` узла, а не через `mute` (почему — см. ниже). Приглушение —
+    тот же `softVolumes` с меньшим уровнем, `softMute` не трогается. Следит за `Props` своих узлов
+    и ставит своё заново, если его сбросили.
+  - Затухание за 1 с: таймер цикла PipeWire раз в 20 мс ставит `softVolumes` = громкость
+    пользователя × уровень³, на нуле — `softMute`; так же плавно идёт и приглушение, вверх и вниз.
+    Возврат звука (и посреди затухания) — сразу: восстановить `softMute` и `softVolumes` пользователя
+    (так решил владелец). Новые потоки при заглушённом приложении и отпускание по SIGTERM — тоже сразу.
   - SIGTERM/SIGINT блокируются в `main()` до создания потоков (zbus), иначе signalfd PipeWire их не получит.
   - Снимает `softMute` только у узлов, которые заглушил сам; при остановке (SIGTERM) снимает со всех.
 
@@ -117,7 +122,8 @@ MuteOnMinimize — дополнение для KDE Plasma 6. Выбранные 
 
 - Окна и потоки:
   - Если у приложения несколько окон, глушить только когда свёрнуты (или не впереди) все.
-  - Alt+Tab на другое окно того же экрана глушит; уход в окно на другом мониторе — нет.
+  - Alt+Tab на другое окно того же экрана глушит; уход в окно на другом мониторе — приглушает
+    (а не оставляет полную громкость).
   - Звук может идти из дочернего процесса (Electron, Chromium), поэтому сопоставлять по дереву процессов.
   - Потоки, появившиеся, пока окно свёрнуто, тоже глушить.
 - Возврат звука:
@@ -145,13 +151,15 @@ MuteOnMinimize — дополнение для KDE Plasma 6. Выбранные 
   с флагами Arch по умолчанию>` и проверять, что в бинарнике нет AVX (`objdump -d … | grep ymm`).
 - Сервис:
   - логи: `journalctl --user -u muteonminimized -f`;
-  - вызвать вручную: `busctl --user call io.github.belebob.MuteOnMinimize /io/github/belebob/MuteOnMinimize io.github.belebob.MuteOnMinimize1 SetMutedPids av 1 i <pid>`.
+  - вызвать вручную: `busctl --user call io.github.belebob.MuteOnMinimize /io/github/belebob/MuteOnMinimize io.github.belebob.MuteOnMinimize1 SetStreams avavi 0 1 i <pid> 40`
+    (список PID для глушения, список для приглушения, оставшаяся громкость в процентах).
     `busctl` сразу отключается от шины, и сервис тут же снимает заглушение — для проверок вызывать из временного скрипта KWin.
 - Скрипт KWin:
   - установить или обновить: `kpackagetool6 --type KWin/Script -i <папка>` или `-u <папка>`;
   - включить: `kwriteconfig6 --file kwinrc --group Plugins --key <id>Enabled true`, затем `qdbus6 org.kde.KWin /KWin reconfigure`.
 - Логи скрипта KWin (`print`/`console.log`): `journalctl --user -f | grep -i kwin`.
-- Настройки скрипта: `kwinrc`, группа `[Script-muteonminimize]`, ключи `Applications`, `MuteInBackground`.
+- Настройки скрипта: `kwinrc`, группа `[Script-muteonminimize]`, ключи `Applications`, `MuteInBackground`,
+  `DuckOnOtherScreens`, `DuckPercentage`.
 - Сочетания клавиш: `busctl --user call org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel shortcutKeys as 4 kwin <действие> "" ""`;
   вызвать действие: `qdbus6 org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut <действие>`.
 - Узлы и их свойства: `pw-dump`; параметры узла: `pw-cli enum-params <node> Props`.

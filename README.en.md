@@ -7,7 +7,8 @@
 **По-русски:** [README.md](README.md)
 
 A KDE Plasma 6 add-on that mutes selected applications while their windows are minimized or
-behind other windows, and brings their sound back as soon as you return to them.
+behind other windows, and brings their sound back as soon as you return to them. Working on a
+second monitor keeps their sound but turns it down.
 Handy for games and players: minimize or Alt+Tab away — silence; come back — sound.
 
 ![Settings page](docs/images/settings-en.png)
@@ -16,8 +17,9 @@ Handy for games and players: minimize or Alt+Tab away — silence; come back —
 
 - An application is muted when **all** its windows are minimized.
 - By default, also when another window is in front of it on its screen, for example after Alt+Tab.
-  Windows on other monitors do not count: working on a second monitor keeps the sound.
   Turn this off with *Mute in the background too*.
+- A window on another monitor is not muted but turned down to a chosen volume (40% by default) while
+  you work on the focused screen. Turn this off, or change the volume, with *Duck on other monitors*.
 - Sound fades out over a second and comes back at once.
 - Pick applications from the window menu, with a shortcut, or as a list in the settings.
 - Works with PulseAudio and PipeWire streams, programs that play from child processes
@@ -92,7 +94,8 @@ so it does not mute anything. To make Meta+D minimize windows:
   systemctl --user status muteonminimized
   journalctl --user -u muteonminimized -f
   ```
-  Muting logs `Muting "<application>"`, bringing the sound back logs `Unmuting`.
+  Muting logs `Muting "<application>"`, ducking `Ducking "<application>"`, and bringing the sound
+  back logs `Unmuting`.
 - **Sound did not come back.** `systemctl --user restart muteonminimized`: when the service stops it gives
   back every stream it muted.
 - **The mixer shows a muted application as playing.** That is intended: the add-on uses a mechanism separate
@@ -107,8 +110,9 @@ Please report problems in [Issues](https://github.com/BeleBob/MuteOnMinimize/iss
 
 ## How it works
 
-A KWin script watches the windows and tells a small user service, `muteonminimized`, which processes to mute;
-the service mutes their audio streams in PipeWire. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+A KWin script watches the windows and tells a small user service, `muteonminimized`, which processes
+to mute or duck; the service changes their audio streams in PipeWire.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Contributing and translations
 
